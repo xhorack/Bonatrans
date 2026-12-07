@@ -28,6 +28,37 @@ var api = app.MapGroup("/api");
 api.MapGet("/categories", async (IEquipmentRepository repository, CancellationToken cancellationToken) =>
     Results.Ok(await repository.GetCategoriesAsync(cancellationToken)));
 
+api.MapGet("/equipment/export", async (
+    string? search,
+    Guid? categoryId,
+    string? status,
+    string? sortBy,
+    string? sortDirection,
+    bool? includeDeleted,
+    EquipmentQueryService queryService,
+    CancellationToken cancellationToken) =>
+{
+    EquipmentStatus? parsedStatus = null;
+    if (!string.IsNullOrWhiteSpace(status))
+    {
+        if (!Enum.TryParse<EquipmentStatus>(status, ignoreCase: true, out var value) || !Enum.IsDefined(value))
+        {
+            return (IResult)Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["status"] = ["Neznámý stav vybavení."]
+            });
+        }
+
+        parsedStatus = value;
+    }
+
+    var query = new EquipmentQuery(1, search, categoryId, parsedStatus, sortBy, sortDirection, includeDeleted ?? false);
+    var items = await queryService.GetFilteredAsync(query, cancellationToken);
+    var fileName = $"evidence-vybaveni-{DateTime.Today:yyyyMMdd}.csv";
+
+    return Results.File(EquipmentCsvFormatter.Create(items), "text/csv; charset=utf-8", fileName);
+});
+
 api.MapGet("/equipment", async (
     int? page,
     string? search,

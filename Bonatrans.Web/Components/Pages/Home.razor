@@ -3,6 +3,7 @@
 @using System.Net.Http.Json
 @using Microsoft.AspNetCore.WebUtilities
 @inject IHttpClientFactory HttpClientFactory
+@inject IConfiguration Configuration
 
 <PageTitle>Evidence vybavení</PageTitle>
 
@@ -48,6 +49,14 @@
     </label>
 </section>
 
+@if (!isLoading && string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="list-toolbar">
+        <span>Nalezeno @(result?.TotalCount ?? 0) záznamů</span>
+        <a class="secondary-button export-button" href="@ExportUrl">Exportovat do CSV</a>
+    </div>
+}
+
 @if (isLoading)
 {
     <div class="notice" role="status">Načítám vybavení…</div>
@@ -66,7 +75,6 @@ else if (result is null || result.Items.Count == 0)
 }
 else
 {
-    <div class="table-meta">Nalezeno @result.TotalCount záznamů</div>
     <div class="table-wrap">
         <table>
             <thead>
@@ -81,9 +89,15 @@ else
             <tbody>
                 @foreach (var item in result.Items)
                 {
-                    <tr class="@(item.IsDeleted ? "deleted-row" : "")">
+                    <tr class="@(item.IsDeleted ? "deleted-row" : item.WarrantyExpiringSoon ? "warranty-row" : "")">
                         <td class="inventory-number">@item.InventoryNumber</td>
-                        <td>@item.Name</td>
+                        <td>
+                            @item.Name
+                            @if (item.WarrantyExpiringSoon && item.WarrantyUntil is DateOnly warrantyUntil)
+                            {
+                                <span class="warranty-warning">Záruka do @warrantyUntil.ToString("dd.MM.yyyy")</span>
+                            }
+                        </td>
                         <td>@item.CategoryName</td>
                         <td><span class="status-pill status-@item.Status.ToLowerInvariant()">@StatusLabel(item.Status)</span></td>
                         <td>@(string.IsNullOrWhiteSpace(item.AssignedTo) ? "—" : item.AssignedTo)</td>
@@ -113,6 +127,26 @@ else
     private string sortBy = "inventoryNumber";
     private string sortDirection = "asc";
     private string? errorMessage;
+
+    private string ExportUrl
+    {
+        get
+        {
+            var apiBaseAddress = Configuration["Api:BaseUrl"] ?? "http://localhost:5001/";
+            var endpoint = new Uri(new Uri(apiBaseAddress, UriKind.Absolute), "api/equipment/export");
+            var query = new Dictionary<string, string?>
+            {
+                ["search"] = searchText,
+                ["categoryId"] = selectedCategory,
+                ["status"] = selectedStatus,
+                ["sortBy"] = sortBy,
+                ["sortDirection"] = sortDirection,
+                ["includeDeleted"] = includeDeleted.ToString().ToLowerInvariant()
+            };
+
+            return QueryHelpers.AddQueryString(endpoint.ToString(), query);
+        }
+    }
 
     protected override async Task OnInitializedAsync() => await LoadDataAsync();
 
@@ -191,6 +225,6 @@ else
     };
 
     private sealed record CategoryDto(Guid Id, string Name);
-    private sealed record EquipmentRowDto(Guid Id, string InventoryNumber, string Name, Guid CategoryId, string CategoryName, string Status, string? AssignedTo, int Version, bool IsDeleted);
+    private sealed record EquipmentRowDto(Guid Id, string InventoryNumber, string Name, Guid CategoryId, string CategoryName, string Status, string? AssignedTo, DateOnly? WarrantyUntil, int Version, bool IsDeleted, bool WarrantyExpiringSoon);
     private sealed record PagedResult(List<EquipmentRowDto> Items, int Page, int PageSize, int TotalCount, int TotalPages);
 }

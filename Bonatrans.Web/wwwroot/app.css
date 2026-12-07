@@ -25,7 +25,8 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .search-line input, .filter-field select { width: 100%; min-height: 40px; border: 1px solid #cbd6dd; border-radius: 5px; padding: 8px 10px; background: white; color: #213b4d; }
 .deleted-toggle { display: flex !important; align-items: center; gap: 8px; min-height: 40px; margin: 0 !important; white-space: nowrap; }
 .deleted-toggle input { width: 16px; height: 16px; }
-.table-meta { margin: 24px 0 10px; color: #667987; font-size: .9rem; }
+.list-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 22px 0 10px; color: #667987; font-size: .9rem; }
+.export-button { color: #18384d; text-decoration: none; white-space: nowrap; }
 .table-wrap { overflow-x: auto; border: 1px solid #dce4e9; border-radius: 9px; background: white; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th { padding: 12px 14px; border-bottom: 1px solid #dce4e9; background: #f8fafb; color: #536978; font-size: .78rem; font-weight: 650; white-space: nowrap; }
@@ -37,6 +38,8 @@ tr:last-child td { border-bottom: 0; }
 .status-assigned { background: #eaf1fa; color: #315a89; }
 .status-inrepair { background: #fff3dc; color: #805c16; }
 .status-retired { background: #eef0f2; color: #5e6870; }
+.warranty-row td { background: #fffaf0; }
+.warranty-warning { display: inline-block; margin: 5px 0 0 8px; border-radius: 999px; padding: 3px 8px; background: #ffe8ad; color: #704d07; font-size: .75rem; font-weight: 650; white-space: nowrap; }
 .deleted-row td { color: #83909a; text-decoration: line-through; }
 .notice { display: flex; align-items: center; gap: 12px; margin-top: 20px; padding: 18px; border: 1px solid #dce4e9; border-radius: 8px; background: white; color: #536978; }
 .notice-error { align-items: flex-start; flex-direction: column; border-color: #e7c7c7; color: #8d3434; }

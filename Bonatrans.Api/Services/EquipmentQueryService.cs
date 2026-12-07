@@ -22,8 +22,10 @@ public sealed record EquipmentListItem(
     string CategoryName,
     EquipmentStatus Status,
     string? AssignedTo,
+    DateOnly? WarrantyUntil,
     int Version,
-    bool IsDeleted);
+    bool IsDeleted,
+    bool WarrantyExpiringSoon);
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount, int TotalPages);
 
@@ -32,6 +34,15 @@ public sealed class EquipmentQueryService(IEquipmentRepository repository)
     private const int PageSize = 10;
 
     public async Task<PagedResult<EquipmentListItem>> GetPageAsync(EquipmentQuery query, CancellationToken cancellationToken)
+    {
+        var allItems = await GetFilteredAsync(query, cancellationToken);
+        var page = Math.Max(1, query.Page);
+        var items = allItems.Skip((page - 1) * PageSize).Take(PageSize).ToArray();
+
+        return new PagedResult<EquipmentListItem>(items, page, PageSize, allItems.Count, (int)Math.Ceiling(allItems.Count / (double)PageSize));
+    }
+
+    public async Task<IReadOnlyList<EquipmentListItem>> GetFilteredAsync(EquipmentQuery query, CancellationToken cancellationToken)
     {
         var equipment = await repository.GetEquipmentAsync(cancellationToken);
         var categories = await repository.GetCategoriesAsync(cancellationToken);
@@ -61,12 +72,10 @@ public sealed class EquipmentQueryService(IEquipmentRepository repository)
                 || Normalize(item.Name).Contains(search, StringComparison.Ordinal));
         }
 
-        var totalCount = filtered.Count();
-        var sorted = Sort(filtered, query.SortBy, query.SortDirection);
-        var page = Math.Max(1, query.Page);
-        var items = sorted
-            .Skip((page - 1) * PageSize)
-            .Take(PageSize)
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var warrantyWindowEnd = today.AddDays(30);
+
+        return Sort(filtered, query.SortBy, query.SortDirection)
             .Select(item => new EquipmentListItem(
                 item.Id,
                 item.InventoryNumber,
@@ -75,19 +84,22 @@ public sealed class EquipmentQueryService(IEquipmentRepository repository)
                 categoryNames.GetValueOrDefault(item.CategoryId, "Neznámá kategorie"),
                 item.Status,
                 item.AssignedTo,
+                item.WarrantyUntil,
                 item.Version,
-                item.IsDeleted))
+                item.IsDeleted,
+                !item.IsDeleted
+                    && item.WarrantyUntil is DateOnly warrantyUntil
+                    && warrantyUntil >= today
+                    && warrantyUntil <= warrantyWindowEnd))
             .ToArray();
-
-        return new PagedResult<EquipmentListItem>(items, page, PageSize, totalCount, (int)Math.Ceiling(totalCount / (double)PageSize));
     }
 
     private static IOrderedEnumerable<Equipment> Sort(IEnumerable<Equipment> equipment, string? sortBy, string? direction)
     {
         var descending = string.Equals(direction, "desc", StringComparison.OrdinalIgnoreCase);
         var key = sortBy?.ToLowerInvariant();
-
         var czechComparer = StringComparer.Create(CultureInfo.GetCultureInfo("cs-CZ"), ignoreCase: true);
+
         IOrderedEnumerable<Equipment> ordered = (key, descending) switch
         {
             ("name", false) => equipment.OrderBy(item => item.Name, czechComparer),
