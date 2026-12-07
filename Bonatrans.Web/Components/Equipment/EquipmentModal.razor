@@ -105,7 +105,7 @@
                         </div>
                         <div class="form-field">
                             <label for="status">Stav</label>
-                            <InputSelect id="status" class="form-control" @bind-Value="form.Status" @bind:after="StatusChanged">
+                            <InputSelect TValue="EquipmentStatus?" id="status" class="form-control" Value="@form.Status" ValueChanged="@StatusChanged" ValueExpression="@(() => form.Status)">
                                 <option value="">Vyber stav</option>
                                 <option value="InStock">Skladem</option>
                                 <option value="Assigned">Přiděleno</option>
@@ -292,19 +292,26 @@
         originalFormSnapshot = Snapshot(form);
     }
 
-    private void StatusChanged()
+    private void StatusChanged(EquipmentStatus? status)
     {
+        form.Status = status;
+        if (editContext is not null)
+        {
+            editContext.NotifyFieldChanged(editContext.Field(nameof(EquipmentFormModel.Status)));
+        }
+
         if (form.Status != EquipmentStatus.Assigned)
         {
             form.AssignedTo = null;
             form.AssignedDate = null;
 
-            // Revalidate the fields after clearing them so an object-level
-            // IValidatableObject message from the previous status is removed.
+            // Revalidate after clearing assignment fields so stale cross-field
+            // validation messages are recalculated against the new status.
             if (editContext is not null)
             {
                 editContext.NotifyFieldChanged(editContext.Field(nameof(EquipmentFormModel.AssignedTo)));
                 editContext.NotifyFieldChanged(editContext.Field(nameof(EquipmentFormModel.AssignedDate)));
+                editContext.Validate();
             }
         }
     }
@@ -644,8 +651,8 @@
             Name,
             CategoryId ?? Guid.Empty,
             Status ?? EquipmentStatus.InStock,
-            AssignedTo,
-            AssignedDate,
+            Status == EquipmentStatus.Assigned ? AssignedTo : null,
+            Status == EquipmentStatus.Assigned ? AssignedDate : null,
             PurchaseDate ?? default,
             PurchasePrice ?? 0,
             WarrantyUntil,
