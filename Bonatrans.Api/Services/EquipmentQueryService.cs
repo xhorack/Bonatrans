@@ -29,7 +29,9 @@ public sealed record EquipmentListItem(
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount, int TotalPages);
 
-public sealed class EquipmentQueryService(IEquipmentRepository repository)
+public sealed class EquipmentQueryService(
+    IEquipmentRepository repository,
+    ILogger<EquipmentQueryService> logger)
 {
     private const int PageSize = 10;
 
@@ -75,7 +77,7 @@ public sealed class EquipmentQueryService(IEquipmentRepository repository)
         var today = DateOnly.FromDateTime(DateTime.Today);
         var warrantyWindowEnd = today.AddDays(30);
 
-        return Sort(filtered, query.SortBy, query.SortDirection)
+        var items = Sort(filtered, query.SortBy, query.SortDirection)
             .Select(item => new EquipmentListItem(
                 item.Id,
                 item.InventoryNumber,
@@ -92,6 +94,15 @@ public sealed class EquipmentQueryService(IEquipmentRepository repository)
                     && warrantyUntil >= today
                     && warrantyUntil <= warrantyWindowEnd))
             .ToArray();
+
+        logger.LogInformation(
+            "Equipment query matched {RecordCount} records. Category filter: {HasCategoryFilter}; status filter: {HasStatusFilter}; include deleted: {IncludeDeleted}.",
+            items.Length,
+            query.CategoryId.HasValue,
+            query.Status.HasValue,
+            query.IncludeDeleted);
+
+        return items;
     }
 
     private static IOrderedEnumerable<Equipment> Sort(IEnumerable<Equipment> equipment, string? sortBy, string? direction)
