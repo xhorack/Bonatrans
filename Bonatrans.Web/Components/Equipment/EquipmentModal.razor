@@ -298,6 +298,14 @@
         {
             form.AssignedTo = null;
             form.AssignedDate = null;
+
+            // Revalidate the fields after clearing them so an object-level
+            // IValidatableObject message from the previous status is removed.
+            if (editContext is not null)
+            {
+                editContext.NotifyFieldChanged(editContext.Field(nameof(EquipmentFormModel.AssignedTo)));
+                editContext.NotifyFieldChanged(editContext.Field(nameof(EquipmentFormModel.AssignedDate)));
+            }
         }
     }
 
