@@ -59,7 +59,7 @@
                     }
                     else
                     {
-                        <button class="secondary-button danger-button" type="button" disabled="@isSaving" @onclick="() => showDeleteConfirmation = true">Zrušit záznam</button>
+                        <button class="secondary-button danger-button" type="button" disabled="@isSaving" @onclick="BeginDeleteConfirmation">Zrušit záznam</button>
                         <button class="primary-button" type="button" disabled="@isSaving" @onclick="BeginEdit">Upravit</button>
                     }
                     <button class="secondary-button" type="button" disabled="@isSaving" @onclick="CloseAsync">Zavřít</button>
@@ -176,10 +176,6 @@
                     <div class="confirmation-card" role="alertdialog" aria-modal="true" aria-labelledby="delete-title">
                         <h3 id="delete-title">Zrušit vybavení?</h3>
                         <p>Záznam zůstane v evidenci a bude možné ho obnovit.</p>
-                        @if (!string.IsNullOrWhiteSpace(errorMessage))
-                        {
-                            <div class="inline-error" role="alert">@errorMessage</div>
-                        }
                         <div class="modal-actions">
                             <button class="secondary-button" type="button" disabled="@isSaving" @onclick="() => { showDeleteConfirmation = false; errorMessage = null; }">Ponechat záznam</button>
                             <button class="primary-button danger-solid" type="button" disabled="@isSaving" @onclick="DeleteAsync">@(isSaving ? "Ruším…" : "Zrušit záznam")</button>
@@ -369,6 +365,7 @@
             if (!response.IsSuccessStatusCode)
             {
                 await ApplyApiErrorAsync(response);
+                showDeleteConfirmation = false;
                 return;
             }
 
@@ -378,11 +375,18 @@
         catch (HttpRequestException)
         {
             errorMessage = "Záznam se nepodařilo zrušit. Zkontroluj spojení s API.";
+            showDeleteConfirmation = false;
         }
         finally
         {
             isSaving = false;
         }
+    }
+
+    private void BeginDeleteConfirmation()
+    {
+        errorMessage = null;
+        showDeleteConfirmation = true;
     }
 
     private async Task RestoreAsync()
