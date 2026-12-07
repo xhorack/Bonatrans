@@ -1,0 +1,196 @@
+@page "/"
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Evidence vybavení</PageTitle>
+
+<div class="registry-header">
+    <div>
+        <p class="eyebrow">BONATRANS</p>
+        <h1>Evidence vybavení</h1>
+        <p class="muted">Přehled firemního vybavení a jeho přidělení.</p>
+    </div>
+</div>
+
+<section class="filters" aria-label="Filtry vybavení">
+    <form class="search-form" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <label for="search">Hledat inventární číslo nebo název</label>
+        <div class="search-line">
+            <input id="search" @bind="searchText" placeholder="Např. INV-0001 nebo notebook" />
+            <button type="submit" class="secondary-button">Hledat</button>
+        </div>
+    </form>
+    <div class="filter-field">
+        <label for="category">Kategorie</label>
+        <select id="category" @bind="selectedCategory" @bind:after="SearchAsync">
+            <option value="">Všechny kategorie</option>
+            @foreach (var category in categories)
+            {
+                <option value="@category.Id">@category.Name</option>
+            }
+        </select>
+    </div>
+    <div class="filter-field">
+        <label for="status">Stav</label>
+        <select id="status" @bind="selectedStatus" @bind:after="SearchAsync">
+            <option value="">Všechny stavy</option>
+            <option value="InStock">Skladem</option>
+            <option value="Assigned">Přiděleno</option>
+            <option value="InRepair">V opravě</option>
+            <option value="Retired">Vyřazeno</option>
+        </select>
+    </div>
+    <label class="deleted-toggle">
+        <input type="checkbox" @bind="includeDeleted" @bind:after="SearchAsync" />
+        Zobrazit zrušené
+    </label>
+</section>
+
+@if (isLoading)
+{
+    <div class="notice" role="status">Načítám vybavení…</div>
+}
+else if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="notice notice-error" role="alert">
+        <strong>Seznam se nepodařilo načíst.</strong>
+        <span>@errorMessage</span>
+        <button class="text-button" @onclick="LoadDataAsync">Zkusit znovu</button>
+    </div>
+}
+else if (result is null || result.Items.Count == 0)
+{
+    <div class="notice">Žádné záznamy neodpovídají zadaným filtrům.</div>
+}
+else
+{
+    <div class="table-meta">Nalezeno @result.TotalCount záznamů</div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th><button class="sort-button" @onclick='() => ChangeSortAsync("inventoryNumber")'>Inventární číslo @SortMark("inventoryNumber")</button></th>
+                    <th><button class="sort-button" @onclick='() => ChangeSortAsync("name")'>Název @SortMark("name")</button></th>
+                    <th>Kategorie</th>
+                    <th><button class="sort-button" @onclick='() => ChangeSortAsync("status")'>Stav @SortMark("status")</button></th>
+                    <th>Přiděleno</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in result.Items)
+                {
+                    <tr class="@(item.IsDeleted ? "deleted-row" : "")">
+                        <td class="inventory-number">@item.InventoryNumber</td>
+                        <td>@item.Name</td>
+                        <td>@item.CategoryName</td>
+                        <td><span class="status-pill status-@item.Status.ToLowerInvariant()">@StatusLabel(item.Status)</span></td>
+                        <td>@(string.IsNullOrWhiteSpace(item.AssignedTo) ? "—" : item.AssignedTo)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="pagination">
+        <span>Stránka @result.Page z @Math.Max(result.TotalPages, 1)</span>
+        <div>
+            <button class="secondary-button" @onclick="() => ChangePageAsync(result.Page - 1)" disabled="@(result.Page <= 1)">Předchozí</button>
+            <button class="secondary-button" @onclick="() => ChangePageAsync(result.Page + 1)" disabled="@(result.Page >= result.TotalPages)">Další</button>
+        </div>
+    </div>
+}
+
+@code {
+    private List<CategoryDto> categories = [];
+    private PagedResult? result;
+    private bool isLoading = true;
+    private bool includeDeleted;
+    private int page = 1;
+    private string? searchText;
+    private string? selectedCategory;
+    private string? selectedStatus;
+    private string sortBy = "inventoryNumber";
+    private string sortDirection = "asc";
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            var client = HttpClientFactory.CreateClient("BonatransApi");
+            categories = await client.GetFromJsonAsync<List<CategoryDto>>("api/categories") ?? [];
+
+            var query = new Dictionary<string, string?>
+            {
+                ["page"] = page.ToString(),
+                ["search"] = searchText,
+                ["categoryId"] = selectedCategory,
+                ["status"] = selectedStatus,
+                ["sortBy"] = sortBy,
+                ["sortDirection"] = sortDirection,
+                ["includeDeleted"] = includeDeleted.ToString().ToLowerInvariant()
+            };
+            var url = QueryHelpers.AddQueryString("api/equipment", query);
+            result = await client.GetFromJsonAsync<PagedResult>(url);
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "Zkontroluj, zda je spuštěný projekt Bonatrans.Api.";
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        page = 1;
+        await LoadDataAsync();
+    }
+
+    private async Task ChangePageAsync(int newPage)
+    {
+        page = newPage;
+        await LoadDataAsync();
+    }
+
+    private async Task ChangeSortAsync(string field)
+    {
+        if (sortBy == field)
+        {
+            sortDirection = sortDirection == "asc" ? "desc" : "asc";
+        }
+        else
+        {
+            sortBy = field;
+            sortDirection = "asc";
+        }
+
+        await LoadDataAsync();
+    }
+
+    private string SortMark(string field) => sortBy == field ? (sortDirection == "asc" ? "↑" : "↓") : "↕";
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "InStock" => "Skladem",
+        "Assigned" => "Přiděleno",
+        "InRepair" => "V opravě",
+        "Retired" => "Vyřazeno",
+        _ => status
+    };
+
+    private sealed record CategoryDto(Guid Id, string Name);
+    private sealed record EquipmentRowDto(Guid Id, string InventoryNumber, string Name, Guid CategoryId, string CategoryName, string Status, string? AssignedTo, int Version, bool IsDeleted);
+    private sealed record PagedResult(List<EquipmentRowDto> Items, int Page, int PageSize, int TotalCount, int TotalPages);
+}
