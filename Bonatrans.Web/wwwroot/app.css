@@ -59,6 +59,8 @@ td { padding: 14px; border-bottom: 1px solid #edf1f3; color: #263f50; font-size:
 tr:last-child td { border-bottom: 0; }
 .inventory-number { color: #174e6c; font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
 .sort-button, .text-button { padding: 0; border: 0; background: none; color: #174e6c; cursor: pointer; font-weight: 650; white-space: nowrap; }
+.row-actions { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.danger-text-button { color: #8d3434; }
 .status-pill { display: inline-block; border-radius: 999px; padding: 4px 9px; background: #e8f4ec; color: #246340; font-size: .78rem; white-space: nowrap; }
 .status-assigned { background: #eaf1fa; color: #315a89; }
 .status-inrepair { background: #fff3dc; color: #805c16; }

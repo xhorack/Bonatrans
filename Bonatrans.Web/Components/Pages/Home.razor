@@ -105,7 +105,15 @@ else
                         <td>@item.CategoryName</td>
                         <td><span class="status-pill status-@item.Status.ToLowerInvariant()">@StatusLabel(item.Status)</span></td>
                         <td>@(string.IsNullOrWhiteSpace(item.AssignedTo) ? "—" : item.AssignedTo)</td>
-                        <td><button class="text-button" type="button" @onclick="() => OpenDetailsAsync(item.Id)">Detail / Upravit</button></td>
+                        <td>
+                            <div class="row-actions">
+                                <button class="text-button" type="button" @onclick="() => OpenDetailsAsync(item.Id)">Detail / Upravit</button>
+                                @if (!item.IsDeleted)
+                                {
+                                    <button class="text-button danger-text-button" type="button" @onclick="() => OpenDeleteConfirmationAsync(item.Id)">Zrušit</button>
+                                }
+                            </div>
+                        </td>
                     </tr>
                 }
             </tbody>
@@ -224,6 +232,8 @@ else
     private Task OpenCreateAsync() => equipmentModal?.OpenCreateAsync() ?? Task.CompletedTask;
 
     private Task OpenDetailsAsync(Guid id) => equipmentModal?.OpenAsync(id) ?? Task.CompletedTask;
+
+    private Task OpenDeleteConfirmationAsync(Guid id) => equipmentModal?.OpenDeleteConfirmationAsync(id) ?? Task.CompletedTask;
 
     private async Task RefreshAfterSaveAsync()
     {

@@ -261,6 +261,15 @@
         }
     }
 
+    public async Task OpenDeleteConfirmationAsync(Guid id)
+    {
+        await OpenAsync(id);
+        if (details is not null && !details.IsDeleted)
+        {
+            BeginDeleteConfirmation();
+        }
+    }
+
     private void BeginEdit()
     {
         if (details is null)
