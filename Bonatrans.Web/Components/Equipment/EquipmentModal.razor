@@ -1,0 +1,633 @@
+@using System.ComponentModel.DataAnnotations
+@using System.Net
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Bonatrans.Web.Models
+@inject IHttpClientFactory HttpClientFactory
+
+@if (isOpen)
+{
+    <div class="modal-backdrop" role="presentation" @onclick="RequestCloseAsync">
+        <section class="equipment-modal" role="dialog" aria-modal="true" aria-labelledby="equipment-modal-title" tabindex="-1"
+                 @onclick:stopPropagation="true" @onkeydown="HandleKeyDown">
+            <header class="modal-header">
+                <div>
+                    <p class="eyebrow">BONATRANS</p>
+                    <h2 id="equipment-modal-title">@ModalTitle</h2>
+                </div>
+                <button class="icon-button" type="button" aria-label="Zavřít okno" @onclick="RequestCloseAsync">×</button>
+            </header>
+
+            @if (isLoading)
+            {
+                <div class="notice" role="status">Načítám údaje…</div>
+            }
+            else if (!string.IsNullOrWhiteSpace(errorMessage) && editContext is null)
+            {
+                <div class="notice notice-error" role="alert">
+                    <span>@errorMessage</span>
+                    <button class="text-button" type="button" @onclick="RequestCloseAsync">Zavřít</button>
+                </div>
+            }
+            else if (mode == ModalMode.View && details is not null)
+            {
+                @if (!string.IsNullOrWhiteSpace(errorMessage))
+                {
+                    <div class="inline-error" role="alert">@errorMessage</div>
+                }
+                <dl class="equipment-details">
+                    <div><dt>Inventární číslo</dt><dd>@details.InventoryNumber</dd></div>
+                    <div><dt>Název</dt><dd>@details.Name</dd></div>
+                    <div><dt>Kategorie</dt><dd>@CategoryName(details.CategoryId)</dd></div>
+                    <div><dt>Stav</dt><dd>@StatusLabel(details.Status)</dd></div>
+                    <div><dt>Přiděleno</dt><dd>@(details.AssignedTo ?? "—")</dd></div>
+                    <div><dt>Datum přidělení</dt><dd>@FormatDate(details.AssignedDate)</dd></div>
+                    <div><dt>Datum pořízení</dt><dd>@FormatDate(details.PurchaseDate)</dd></div>
+                    <div><dt>Pořizovací cena</dt><dd>@details.PurchasePrice.ToString("N2") Kč</dd></div>
+                    <div><dt>Záruka do</dt><dd>@FormatDate(details.WarrantyUntil)</dd></div>
+                    <div class="details-note"><dt>Poznámka</dt><dd>@(string.IsNullOrWhiteSpace(details.Note) ? "—" : details.Note)</dd></div>
+                    @if (details.IsDeleted)
+                    {
+                        <div><dt>Zrušeno</dt><dd>@details.DeletedAt?.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd></div>
+                    }
+                </dl>
+                <footer class="modal-actions">
+                    @if (details.IsDeleted)
+                    {
+                        <button class="primary-button" type="button" disabled="@isSaving" @onclick="RestoreAsync">Obnovit záznam</button>
+                    }
+                    else
+                    {
+                        <button class="secondary-button danger-button" type="button" disabled="@isSaving" @onclick="() => showDeleteConfirmation = true">Zrušit záznam</button>
+                        <button class="primary-button" type="button" disabled="@isSaving" @onclick="BeginEdit">Upravit</button>
+                    }
+                    <button class="secondary-button" type="button" disabled="@isSaving" @onclick="CloseAsync">Zavřít</button>
+                </footer>
+            }
+            else if (editContext is not null)
+            {
+                <EditForm EditContext="editContext" OnValidSubmit="SaveAsync">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+                    @if (!string.IsNullOrWhiteSpace(errorMessage))
+                    {
+                        <div class="inline-error" role="alert">
+                            <span>@errorMessage</span>
+                            @if (canReloadLatest && details is not null)
+                            {
+                                <button class="text-button" type="button" @onclick="ReloadLatestAsync">Načíst aktuální údaje</button>
+                            }
+                        </div>
+                    }
+
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label for="inventoryNumber">Inventární číslo</label>
+                            <InputText id="inventoryNumber" class="form-control" @bind-Value="form.InventoryNumber" />
+                            <ValidationMessage For="@(() => form.InventoryNumber)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="name">Název</label>
+                            <InputText id="name" class="form-control" @bind-Value="form.Name" />
+                            <ValidationMessage For="@(() => form.Name)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="categoryId">Kategorie</label>
+                            <InputSelect id="categoryId" class="form-control" @bind-Value="form.CategoryId">
+                                <option value="">Vyber kategorii</option>
+                                @foreach (var category in Categories)
+                                {
+                                    <option value="@category.Id">@category.Name</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="@(() => form.CategoryId)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="status">Stav</label>
+                            <InputSelect id="status" class="form-control" @bind-Value="form.Status" @bind:after="StatusChanged">
+                                <option value="">Vyber stav</option>
+                                <option value="InStock">Skladem</option>
+                                <option value="Assigned">Přiděleno</option>
+                                <option value="InRepair">V opravě</option>
+                                <option value="Retired">Vyřazeno</option>
+                            </InputSelect>
+                            <ValidationMessage For="@(() => form.Status)" />
+                        </div>
+                        @if (form.Status == EquipmentStatus.Assigned)
+                        {
+                            <div class="form-field">
+                                <label for="assignedTo">Přiděleno zaměstnanci</label>
+                                <InputText id="assignedTo" class="form-control" @bind-Value="form.AssignedTo" />
+                                <ValidationMessage For="@(() => form.AssignedTo)" />
+                            </div>
+                            <div class="form-field">
+                                <label for="assignedDate">Datum přidělení</label>
+                                <InputDate id="assignedDate" class="form-control" @bind-Value="form.AssignedDate" />
+                                <ValidationMessage For="@(() => form.AssignedDate)" />
+                            </div>
+                        }
+                        <div class="form-field">
+                            <label for="purchaseDate">Datum pořízení</label>
+                            <InputDate id="purchaseDate" class="form-control" @bind-Value="form.PurchaseDate" />
+                            <ValidationMessage For="@(() => form.PurchaseDate)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="purchasePrice">Pořizovací cena (Kč)</label>
+                            <InputNumber id="purchasePrice" class="form-control" @bind-Value="form.PurchasePrice" step="0.01" />
+                            <ValidationMessage For="@(() => form.PurchasePrice)" />
+                        </div>
+                        <div class="form-field">
+                            <label for="warrantyUntil">Záruka do</label>
+                            <InputDate id="warrantyUntil" class="form-control" @bind-Value="form.WarrantyUntil" />
+                            <ValidationMessage For="@(() => form.WarrantyUntil)" />
+                        </div>
+                        <div class="form-field form-field-wide">
+                            <label for="note">Poznámka</label>
+                            <InputTextArea id="note" class="form-control note-input" @bind-Value="form.Note" />
+                            <ValidationMessage For="@(() => form.Note)" />
+                        </div>
+                    </div>
+
+                    <footer class="modal-actions">
+                        <button class="primary-button" type="submit" disabled="@isSaving">@(isSaving ? "Ukládám…" : "Uložit")</button>
+                        <button class="secondary-button" type="button" disabled="@isSaving" @onclick="RequestCloseAsync">Zavřít bez uložení</button>
+                    </footer>
+                </EditForm>
+            }
+
+            @if (showDiscardConfirmation)
+            {
+                <div class="confirmation-layer" role="presentation">
+                    <div class="confirmation-card" role="alertdialog" aria-modal="true" aria-labelledby="discard-title">
+                        <h3 id="discard-title">Zahodit neuložené změny?</h3>
+                        <p>Provedené změny se neuloží.</p>
+                        <div class="modal-actions">
+                            <button class="secondary-button" type="button" @onclick="() => showDiscardConfirmation = false">Pokračovat v úpravách</button>
+                            <button class="primary-button" type="button" @onclick="CloseAsync">Zahodit změny</button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (showDeleteConfirmation)
+            {
+                <div class="confirmation-layer" role="presentation">
+                    <div class="confirmation-card" role="alertdialog" aria-modal="true" aria-labelledby="delete-title">
+                        <h3 id="delete-title">Zrušit vybavení?</h3>
+                        <p>Záznam zůstane v evidenci a bude možné ho obnovit.</p>
+                        @if (!string.IsNullOrWhiteSpace(errorMessage))
+                        {
+                            <div class="inline-error" role="alert">@errorMessage</div>
+                        }
+                        <div class="modal-actions">
+                            <button class="secondary-button" type="button" disabled="@isSaving" @onclick="() => { showDeleteConfirmation = false; errorMessage = null; }">Ponechat záznam</button>
+                            <button class="primary-button danger-solid" type="button" disabled="@isSaving" @onclick="DeleteAsync">@(isSaving ? "Ruším…" : "Zrušit záznam")</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<CategoryOption> Categories { get; set; } = [];
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private bool isOpen;
+    private bool isLoading;
+    private bool isSaving;
+    private bool showDiscardConfirmation;
+    private bool showDeleteConfirmation;
+    private bool canReloadLatest;
+    private ModalMode mode;
+    private EquipmentDetails? details;
+    private EquipmentFormModel form = new();
+    private EditContext? editContext;
+    private ValidationMessageStore? serverMessages;
+    private string? originalFormSnapshot;
+    private string? errorMessage;
+
+    private string ModalTitle => mode switch
+    {
+        ModalMode.Create => "Nový záznam",
+        ModalMode.Edit => "Upravit záznam",
+        _ => "Detail vybavení"
+    };
+
+    public async Task OpenCreateAsync()
+    {
+        details = null;
+        mode = ModalMode.Create;
+        isOpen = true;
+        errorMessage = null;
+        showDeleteConfirmation = false;
+        showDiscardConfirmation = false;
+        BeginForm(new EquipmentFormModel
+        {
+            PurchaseDate = DateOnly.FromDateTime(DateTime.Today),
+            Status = EquipmentStatus.InStock,
+            PurchasePrice = 0
+        });
+        await Task.CompletedTask;
+    }
+
+    public async Task OpenAsync(Guid id)
+    {
+        isOpen = true;
+        isLoading = true;
+        errorMessage = null;
+        mode = ModalMode.View;
+        details = null;
+        editContext = null;
+        try
+        {
+            details = await HttpClientFactory.CreateClient("BonatransApi").GetFromJsonAsync<EquipmentDetails>($"api/equipment/{id}");
+            if (details is null)
+            {
+                errorMessage = "API vrátilo prázdnou odpověď.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "Detail se nepodařilo načíst. Zkontroluj, zda je spuštěný Bonatrans.Api.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void BeginEdit()
+    {
+        if (details is null)
+        {
+            return;
+        }
+
+        mode = ModalMode.Edit;
+        errorMessage = null;
+        BeginForm(ToForm(details));
+    }
+
+    private void BeginForm(EquipmentFormModel model)
+    {
+        form = model;
+        editContext = new EditContext(form);
+        serverMessages = new ValidationMessageStore(editContext);
+        editContext.OnFieldChanged += (_, _) =>
+        {
+            serverMessages.Clear();
+            errorMessage = null;
+            canReloadLatest = false;
+            editContext.NotifyValidationStateChanged();
+        };
+        originalFormSnapshot = Snapshot(form);
+    }
+
+    private void StatusChanged()
+    {
+        if (form.Status != EquipmentStatus.Assigned)
+        {
+            form.AssignedTo = null;
+            form.AssignedDate = null;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (editContext is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        canReloadLatest = false;
+        try
+        {
+            var client = HttpClientFactory.CreateClient("BonatransApi");
+            var request = form.ToRequest(details?.Version ?? 0);
+            using var response = mode == ModalMode.Create
+                ? await client.PostAsJsonAsync("api/equipment", request)
+                : await client.PutAsJsonAsync($"api/equipment/{details!.Id}", request);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                await ApplyApiErrorAsync(response);
+                return;
+            }
+
+            await OnSaved.InvokeAsync();
+            await CloseAsync();
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "Záznam se nepodařilo uložit. Zkontroluj spojení s API.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (details is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            var client = HttpClientFactory.CreateClient("BonatransApi");
+            using var response = await client.DeleteAsync($"api/equipment/{details.Id}?version={details.Version}");
+            if (!response.IsSuccessStatusCode)
+            {
+                await ApplyApiErrorAsync(response);
+                return;
+            }
+
+            await OnSaved.InvokeAsync();
+            await CloseAsync();
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "Záznam se nepodařilo zrušit. Zkontroluj spojení s API.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (details is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        try
+        {
+            var client = HttpClientFactory.CreateClient("BonatransApi");
+            using var response = await client.PostAsJsonAsync($"api/equipment/{details.Id}/restore", new VersionRequest(details.Version));
+            if (!response.IsSuccessStatusCode)
+            {
+                await ApplyApiErrorAsync(response);
+                return;
+            }
+
+            await OnSaved.InvokeAsync();
+            await CloseAsync();
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "Záznam se nepodařilo obnovit. Zkontroluj spojení s API.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ReloadLatestAsync()
+    {
+        if (details is null)
+        {
+            return;
+        }
+
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            details = await HttpClientFactory.CreateClient("BonatransApi").GetFromJsonAsync<EquipmentDetails>($"api/equipment/{details.Id}");
+            if (details is not null)
+            {
+                BeginForm(ToForm(details));
+            }
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "Aktuální údaje se nepodařilo načíst.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ApplyApiErrorAsync(HttpResponseMessage response)
+    {
+        errorMessage = $"API vrátilo chybu {(int)response.StatusCode}.";
+        canReloadLatest = false;
+        try
+        {
+            using var document = await response.Content.ReadFromJsonAsync<JsonDocument>();
+            if (document is null)
+            {
+                return;
+            }
+
+            var root = document.RootElement;
+            if (root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String)
+            {
+                errorMessage = detail.GetString();
+            }
+            else if (root.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String)
+            {
+                errorMessage = title.GetString();
+            }
+
+            if (response.StatusCode == HttpStatusCode.Conflict
+                && root.TryGetProperty("code", out var code)
+                && code.ValueKind == JsonValueKind.String
+                && code.GetString() == "concurrency_conflict")
+            {
+                canReloadLatest = true;
+            }
+
+            if (editContext is not null && serverMessages is not null && root.TryGetProperty("errors", out var errors))
+            {
+                serverMessages.Clear();
+                foreach (var field in errors.EnumerateObject())
+                {
+                    var fieldName = NormalizeFieldName(field.Name);
+                    foreach (var message in field.Value.EnumerateArray())
+                    {
+                        serverMessages.Add(editContext.Field(fieldName), message.GetString() ?? "Neplatná hodnota.");
+                    }
+                }
+
+                editContext.NotifyValidationStateChanged();
+            }
+        }
+        catch (JsonException)
+        {
+            // Zachováme obecnou hlášku, pokud API neposlalo ProblemDetails JSON.
+        }
+    }
+
+    private async Task RequestCloseAsync()
+    {
+        if (mode is ModalMode.Create or ModalMode.Edit && HasUnsavedChanges())
+        {
+            showDiscardConfirmation = true;
+            return;
+        }
+
+        await CloseAsync();
+    }
+
+    private Task CloseAsync()
+    {
+        isOpen = false;
+        showDiscardConfirmation = false;
+        showDeleteConfirmation = false;
+        return Task.CompletedTask;
+    }
+
+    private bool HasUnsavedChanges() => editContext is not null && !string.Equals(originalFormSnapshot, Snapshot(form), StringComparison.Ordinal);
+
+    private void HandleKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            _ = RequestCloseAsync();
+        }
+    }
+
+    private string CategoryName(Guid categoryId) => Categories.FirstOrDefault(item => item.Id == categoryId)?.Name ?? "Neznámá kategorie";
+
+    private static string StatusLabel(EquipmentStatus status) => status switch
+    {
+        EquipmentStatus.InStock => "Skladem",
+        EquipmentStatus.Assigned => "Přiděleno",
+        EquipmentStatus.InRepair => "V opravě",
+        EquipmentStatus.Retired => "Vyřazeno",
+        _ => status.ToString()
+    };
+
+    private static string FormatDate(DateOnly? date) => date?.ToString("dd.MM.yyyy") ?? "—";
+
+    private static EquipmentFormModel ToForm(EquipmentDetails item) => new()
+    {
+        InventoryNumber = item.InventoryNumber,
+        Name = item.Name,
+        CategoryId = item.CategoryId,
+        Status = item.Status,
+        AssignedTo = item.AssignedTo,
+        AssignedDate = item.AssignedDate,
+        PurchaseDate = item.PurchaseDate,
+        PurchasePrice = item.PurchasePrice,
+        WarrantyUntil = item.WarrantyUntil,
+        Note = item.Note
+    };
+
+    private static string Snapshot(EquipmentFormModel model) => JsonSerializer.Serialize(model);
+
+    private static string NormalizeFieldName(string field) => field.ToLowerInvariant() switch
+    {
+        "inventorynumber" => nameof(EquipmentFormModel.InventoryNumber),
+        "name" => nameof(EquipmentFormModel.Name),
+        "categoryid" => nameof(EquipmentFormModel.CategoryId),
+        "status" => nameof(EquipmentFormModel.Status),
+        "assignedto" => nameof(EquipmentFormModel.AssignedTo),
+        "assigneddate" => nameof(EquipmentFormModel.AssignedDate),
+        "purchasedate" => nameof(EquipmentFormModel.PurchaseDate),
+        "purchaseprice" => nameof(EquipmentFormModel.PurchasePrice),
+        "warrantyuntil" => nameof(EquipmentFormModel.WarrantyUntil),
+        "note" => nameof(EquipmentFormModel.Note),
+        _ => field
+    };
+
+    private enum ModalMode { View, Create, Edit }
+
+    private sealed class EquipmentFormModel : IValidatableObject
+    {
+        [Required(ErrorMessage = "Inventární číslo je povinné.")]
+        [RegularExpression("^INV-[0-9]{4}$", ErrorMessage = "Použij formát INV-0000, například INV-0042.")]
+        public string? InventoryNumber { get; set; }
+
+        [Required(ErrorMessage = "Název je povinný.")]
+        [StringLength(100, ErrorMessage = "Název může mít nejvýše 100 znaků.")]
+        public string? Name { get; set; }
+
+        [Required(ErrorMessage = "Vyber kategorii.")]
+        public Guid? CategoryId { get; set; }
+
+        [Required(ErrorMessage = "Vyber stav vybavení.")]
+        public EquipmentStatus? Status { get; set; }
+
+        [StringLength(100, ErrorMessage = "Jméno zaměstnance může mít nejvýše 100 znaků.")]
+        public string? AssignedTo { get; set; }
+
+        public DateOnly? AssignedDate { get; set; }
+
+        [Required(ErrorMessage = "Datum pořízení je povinné.")]
+        public DateOnly? PurchaseDate { get; set; }
+
+        [Required(ErrorMessage = "Pořizovací cena je povinná.")]
+        [Range(typeof(decimal), "0", "79228162514264337593543950335", ErrorMessage = "Cena nesmí být záporná.")]
+        public decimal? PurchasePrice { get; set; }
+
+        public DateOnly? WarrantyUntil { get; set; }
+
+        [StringLength(1000, ErrorMessage = "Poznámka může mít nejvýše 1 000 znaků.")]
+        public string? Note { get; set; }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (Status == EquipmentStatus.Assigned)
+            {
+                if (string.IsNullOrWhiteSpace(AssignedTo))
+                {
+                    yield return new ValidationResult("U přiděleného vybavení je jméno zaměstnance povinné.", [nameof(AssignedTo)]);
+                }
+
+                if (AssignedDate is null)
+                {
+                    yield return new ValidationResult("U přiděleného vybavení je datum přidělení povinné.", [nameof(AssignedDate)]);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(AssignedTo) || AssignedDate is not null)
+            {
+                yield return new ValidationResult("Údaje o přidělení vyplň pouze ve stavu Přiděleno.", [nameof(AssignedTo)]);
+            }
+
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            if (PurchaseDate is DateOnly purchaseDate && purchaseDate > today)
+            {
+                yield return new ValidationResult("Datum pořízení nesmí být v budoucnosti.", [nameof(PurchaseDate)]);
+            }
+
+            if (PurchaseDate is DateOnly purchased && WarrantyUntil is DateOnly warranty && warranty < purchased)
+            {
+                yield return new ValidationResult("Konec záruky nesmí být před datem pořízení.", [nameof(WarrantyUntil)]);
+            }
+
+            if (PurchasePrice is decimal price && price != decimal.Round(price, 2))
+            {
+                yield return new ValidationResult("Cena může mít nejvýše dvě desetinná místa.", [nameof(PurchasePrice)]);
+            }
+        }
+
+        public EquipmentWriteRequest ToRequest(int version) => new(
+            InventoryNumber,
+            Name,
+            CategoryId ?? Guid.Empty,
+            Status ?? EquipmentStatus.InStock,
+            AssignedTo,
+            AssignedDate,
+            PurchaseDate ?? default,
+            PurchasePrice ?? 0,
+            WarrantyUntil,
+            Note,
+            version);
+    }
+}

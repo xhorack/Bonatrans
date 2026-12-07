@@ -2,6 +2,8 @@
 @rendermode InteractiveServer
 @using System.Net.Http.Json
 @using Microsoft.AspNetCore.WebUtilities
+@using Bonatrans.Web.Models
+@using Bonatrans.Web.Components.Equipment
 @inject IHttpClientFactory HttpClientFactory
 @inject IConfiguration Configuration
 
@@ -13,6 +15,7 @@
         <h1>Evidence vybavení</h1>
         <p class="muted">Přehled firemního vybavení a jeho přidělení.</p>
     </div>
+    <button class="primary-button" type="button" @onclick="OpenCreateAsync">Přidat vybavení</button>
 </div>
 
 <section class="filters" aria-label="Filtry vybavení">
@@ -84,6 +87,7 @@ else
                     <th>Kategorie</th>
                     <th><button class="sort-button" @onclick='() => ChangeSortAsync("status")'>Stav @SortMark("status")</button></th>
                     <th>Přiděleno</th>
+                    <th>Akce</th>
                 </tr>
             </thead>
             <tbody>
@@ -101,6 +105,7 @@ else
                         <td>@item.CategoryName</td>
                         <td><span class="status-pill status-@item.Status.ToLowerInvariant()">@StatusLabel(item.Status)</span></td>
                         <td>@(string.IsNullOrWhiteSpace(item.AssignedTo) ? "—" : item.AssignedTo)</td>
+                        <td><button class="text-button" type="button" @onclick="() => OpenDetailsAsync(item.Id)">Detail / Upravit</button></td>
                     </tr>
                 }
             </tbody>
@@ -115,9 +120,12 @@ else
     </div>
 }
 
+<EquipmentModal @ref="equipmentModal" Categories="categories" OnSaved="RefreshAfterSaveAsync" />
+
 @code {
-    private List<CategoryDto> categories = [];
-    private PagedResult? result;
+    private List<CategoryOption> categories = [];
+    private PagedResult<EquipmentListRow>? result;
+    private EquipmentModal? equipmentModal;
     private bool isLoading = true;
     private bool includeDeleted;
     private int page = 1;
@@ -157,7 +165,7 @@ else
         try
         {
             var client = HttpClientFactory.CreateClient("BonatransApi");
-            categories = await client.GetFromJsonAsync<List<CategoryDto>>("api/categories") ?? [];
+            categories = await client.GetFromJsonAsync<List<CategoryOption>>("api/categories") ?? [];
 
             var query = new Dictionary<string, string?>
             {
@@ -170,7 +178,7 @@ else
                 ["includeDeleted"] = includeDeleted.ToString().ToLowerInvariant()
             };
             var url = QueryHelpers.AddQueryString("api/equipment", query);
-            result = await client.GetFromJsonAsync<PagedResult>(url);
+            result = await client.GetFromJsonAsync<PagedResult<EquipmentListRow>>(url);
         }
         catch (HttpRequestException)
         {
@@ -213,6 +221,15 @@ else
         await LoadDataAsync();
     }
 
+    private Task OpenCreateAsync() => equipmentModal?.OpenCreateAsync() ?? Task.CompletedTask;
+
+    private Task OpenDetailsAsync(Guid id) => equipmentModal?.OpenAsync(id) ?? Task.CompletedTask;
+
+    private async Task RefreshAfterSaveAsync()
+    {
+        await LoadDataAsync();
+    }
+
     private string SortMark(string field) => sortBy == field ? (sortDirection == "asc" ? "↑" : "↓") : "↕";
 
     private static string StatusLabel(string status) => status switch
@@ -224,7 +241,4 @@ else
         _ => status
     };
 
-    private sealed record CategoryDto(Guid Id, string Name);
-    private sealed record EquipmentRowDto(Guid Id, string InventoryNumber, string Name, Guid CategoryId, string CategoryName, string Status, string? AssignedTo, DateOnly? WarrantyUntil, int Version, bool IsDeleted, bool WarrantyExpiringSoon);
-    private sealed record PagedResult(List<EquipmentRowDto> Items, int Page, int PageSize, int TotalCount, int TotalPages);
 }

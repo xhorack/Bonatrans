@@ -16,9 +16,11 @@ builder.Services.AddProblemDetails(options =>
         context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
     };
 });
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 builder.Services.AddSingleton<IEquipmentRepository, JsonEquipmentRepository>();
 builder.Services.AddSingleton<EquipmentQueryService>();
+builder.Services.AddSingleton<EquipmentCommandService>();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -36,6 +38,27 @@ var api = app.MapGroup("/api");
 
 api.MapGet("/categories", async (IEquipmentRepository repository, CancellationToken cancellationToken) =>
     Results.Ok(await repository.GetCategoriesAsync(cancellationToken)));
+
+api.MapGet("/equipment/{id:guid}", async (Guid id, EquipmentCommandService commandService, CancellationToken cancellationToken) =>
+    Results.Ok(await commandService.GetByIdAsync(id, cancellationToken)));
+
+api.MapPost("/equipment", async (EquipmentWriteRequest request, EquipmentCommandService commandService, CancellationToken cancellationToken) =>
+{
+    var created = await commandService.CreateAsync(request, cancellationToken);
+    return Results.Created($"/api/equipment/{created.Id}", created);
+});
+
+api.MapPut("/equipment/{id:guid}", async (Guid id, EquipmentWriteRequest request, EquipmentCommandService commandService, CancellationToken cancellationToken) =>
+    Results.Ok(await commandService.UpdateAsync(id, request, cancellationToken)));
+
+api.MapDelete("/equipment/{id:guid}", async (Guid id, int version, EquipmentCommandService commandService, CancellationToken cancellationToken) =>
+{
+    await commandService.DeleteAsync(id, version, cancellationToken);
+    return Results.NoContent();
+});
+
+api.MapPost("/equipment/{id:guid}/restore", async (Guid id, VersionRequest request, EquipmentCommandService commandService, CancellationToken cancellationToken) =>
+    Results.Ok(await commandService.RestoreAsync(id, request.Version, cancellationToken)));
 
 api.MapGet("/equipment/export", async (
     string? search,
