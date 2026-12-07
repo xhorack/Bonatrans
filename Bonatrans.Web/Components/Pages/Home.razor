@@ -152,9 +152,9 @@ else
             var endpoint = new Uri(new Uri(apiBaseAddress, UriKind.Absolute), "api/equipment/export");
             var query = new Dictionary<string, string?>
             {
-                ["search"] = searchText,
-                ["categoryId"] = selectedCategory,
-                ["status"] = selectedStatus,
+                ["search"] = OptionalQueryValue(searchText),
+                ["categoryId"] = OptionalQueryValue(selectedCategory),
+                ["status"] = OptionalQueryValue(selectedStatus),
                 ["sortBy"] = sortBy,
                 ["sortDirection"] = sortDirection,
                 ["includeDeleted"] = includeDeleted.ToString().ToLowerInvariant()
@@ -178,9 +178,9 @@ else
             var query = new Dictionary<string, string?>
             {
                 ["page"] = page.ToString(),
-                ["search"] = searchText,
-                ["categoryId"] = selectedCategory,
-                ["status"] = selectedStatus,
+                ["search"] = OptionalQueryValue(searchText),
+                ["categoryId"] = OptionalQueryValue(selectedCategory),
+                ["status"] = OptionalQueryValue(selectedStatus),
                 ["sortBy"] = sortBy,
                 ["sortDirection"] = sortDirection,
                 ["includeDeleted"] = includeDeleted.ToString().ToLowerInvariant()
@@ -241,6 +241,8 @@ else
     }
 
     private string SortMark(string field) => sortBy == field ? (sortDirection == "asc" ? "↑" : "↓") : "↕";
+
+    private static string? OptionalQueryValue(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static string StatusLabel(string status) => status switch
     {
